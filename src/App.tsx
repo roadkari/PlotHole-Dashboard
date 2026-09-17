@@ -533,20 +533,18 @@ export default function App() {
         {/* ── Header ── */}
         <div className="px-5 pt-5 pb-4 border-b border-zinc-800/60">
           <div className="flex items-center gap-3">
-            <div className="relative w-9 h-9 flex items-center justify-center">
+            <div className="relative w-15 h-15 flex items-center justify-center">
               <img
                 src="/PlotHole.svg"
-                width="28"
-                height="28"
                 className="animate-[spin_8s_linear_infinite]"
               />
             </div>
             <div className="flex-1">
-              <h1 className="text-lg font-bold tracking-tight leading-none">PlotHole</h1>
+              <h1 className="text-3xl">PlotHole</h1>
               <p className="text-[11px] text-zinc-500 mt-0.5">Predictive Pavement Profilometry</p>
             </div>
             {/* Live hex count badge */}
-            <div className="flex flex-col items-end">
+            <div className="flex flex-col items-center">
               {loading ? (
                 <span className="text-blue-400 animate-pulse text-xs">Loading…</span>
               ) : (
