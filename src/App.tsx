@@ -2,7 +2,8 @@ import { useState, useEffect, useMemo, useRef, useCallback, type CSSProperties }
 import DeckGL from '@deck.gl/react';
 import { Map as MapGL } from 'react-map-gl/maplibre';
 import { H3HexagonLayer } from '@deck.gl/geo-layers';
-import { MapPin, Layers, Info, Hexagon, Activity, Map as MapIcon, Navigation2, Loader, Icon } from 'lucide-react';
+import { TextLayer } from '@deck.gl/layers';
+import { Layers, Info, Hexagon, Activity, Map as MapIcon, Navigation2, Loader, Clock, BarChart3, AlertTriangle } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import { cellToLatLng, cellToParent, getResolution } from 'h3-js';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -28,7 +29,14 @@ const SEVERITY_CONFIG = [
   { label: 'Severe', tag: 'Failing', color: 'rgb(239, 68, 68)', bgClass: 'bg-red-500/20', textClass: 'text-red-400', borderClass: 'border-red-500/30' },
 ];
 
-type MapStyleKey = 'standard' | 'dark' | 'satellite' | 'terrain';
+// View definitions for the segmented control
+const VIEW_OPTIONS = [
+  { key: 'view_latest_road_state', label: 'Latest', desc: 'Raw assessment', icon: Clock },
+  { key: 'view_average_road_state', label: 'Average', desc: 'Noise reduction', icon: BarChart3 },
+  { key: 'view_worst_case_road_state', label: 'Worst Case', desc: 'Hazard priority', icon: AlertTriangle },
+] as const;
+
+type MapStyleKey = 'standard' | 'dark' | 'satellite';
 
 interface MapStyleDef {
   label: string;
@@ -46,26 +54,45 @@ const makeRasterStyle = (tiles: string[], attribution: string, maxzoom = 19): an
   ]
 });
 
+// All tile providers here are 100% free — no API key required
 const MAP_STYLES: Record<MapStyleKey, MapStyleDef> = {
   standard: {
     label: 'Standard',
     thumbnail: 'https://tile.openstreetmap.org/5/15/10.png',
     style: makeRasterStyle(
       ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-      '\u00a9 OpenStreetMap contributors'
+      '\u00a9 OpenStreetMap contributors',
+      19
     ),
   },
   dark: {
     label: 'Dark',
-    thumbnail: 'https://a.basemaps.cartocdn.com/dark_all/5/15/10.png',
-    style: makeRasterStyle(
-      [
-        'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-        'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-        'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+    thumbnail: 'https://tile.openstreetmap.org/5/15/10.png',
+    style: {
+      version: 8,
+      sources: {
+        'osm-tiles': {
+          type: 'raster',
+          tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+          tileSize: 256,
+          attribution: '\u00a9 OpenStreetMap contributors',
+        },
+      },
+      layers: [
+        {
+          id: 'osm-dark-layer',
+          type: 'raster',
+          source: 'osm-tiles',
+          minzoom: 0,
+          maxzoom: 19,
+          paint: {
+            'raster-brightness-max': 0.25,
+            'raster-saturation': -0.8,
+            'raster-contrast': 0.5,
+          },
+        },
       ],
-      '\u00a9 OpenStreetMap contributors \u00a9 CARTO'
-    ),
+    },
   },
   satellite: {
     label: 'Satellite',
@@ -73,36 +100,21 @@ const MAP_STYLES: Record<MapStyleKey, MapStyleDef> = {
     style: makeRasterStyle(
       ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
       '\u00a9 Esri, Maxar, Earthstar Geographics',
-      18
-    ),
-  },
-  terrain: {
-    label: 'Terrain',
-    thumbnail: 'https://tile.opentopomap.org/5/15/10.png',
-    style: makeRasterStyle(
-      ['https://a.tile.opentopomap.org/{z}/{x}/{y}.png',
-        'https://b.tile.opentopomap.org/{z}/{x}/{y}.png',
-        'https://c.tile.opentopomap.org/{z}/{x}/{y}.png'],
-      '\u00a9 OpenStreetMap contributors, SRTM | \u00a9 OpenTopoMap',
-      17
+      22
     ),
   },
 };
 
 // Helper function to map Deck.gl zoom levels to H3 Resolutions
 const getH3ResForZoom = (zoom: number): number => {
-  if (zoom > 18) return 14; // ~1 meter
-  if (zoom > 16) return 12; // ~9 meters
-  if (zoom > 14) return 10; // ~66 meters
-  if (zoom > 12) return 8;  // ~461 meters
-  if (zoom > 10) return 6;  // ~3.2 kilometers
-  return 4;                 // ~22 kilometers
+  if (zoom > 18) return 14;
+  if (zoom > 16) return 12;
+  if (zoom > 14) return 10;
+  if (zoom > 12) return 8;
+  if (zoom > 10) return 6;
+  return 4;
 };
 
-/**
- * Compute the scale bar width and label for a given zoom + latitude.
- * Uses the Mercator meters-per-pixel formula at the given latitude.
- */
 const computeScale = (zoom: number, latitude: number): { label: string; widthPx: number } => {
   const metersPerPx = (156543.03392 * Math.cos((latitude * Math.PI) / 180)) / Math.pow(2, zoom);
   const niceDistances = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000];
@@ -117,6 +129,9 @@ const computeScale = (zoom: number, latitude: number): { label: string; widthPx:
   const label = bestDist >= 1000 ? `${bestDist / 1000} km` : `${bestDist} m`;
   return { label, widthPx };
 };
+
+// Shared panel style
+const PANEL = 'bg-zinc-950/95 backdrop-blur-xl border border-zinc-700/80 shadow-[0_8px_32px_rgba(0,0,0,0.6)]';
 
 export default function App() {
   const [rawData, setRawData] = useState<any[]>([]);
@@ -150,7 +165,6 @@ export default function App() {
         } else if (telemetry && telemetry.length > 0) {
           setRawData(telemetry);
 
-          // Only fly to the data on the very first load
           if (!hasInitialView.current) {
             hasInitialView.current = true;
             const firstHex = telemetry[0].h3_hexagon_id;
@@ -175,17 +189,14 @@ export default function App() {
     fetchTelemetry();
   }, [activeView]);
 
-  // dynamically aggregate the raw tiny hexes into larger parent hexes based on zoom
   const aggregatedData = useMemo(() => {
     if (!rawData.length) return [];
 
     const targetRes = getH3ResForZoom(viewState.zoom);
     const rawRes = getResolution(rawData[0].h3_hexagon_id);
 
-    // If we are zoomed in enough, just show the raw data
     if (targetRes >= rawRes) return rawData;
 
-    // Otherwise, group them into their parents
     const parentMap = new Map<string, any>();
 
     rawData.forEach(point => {
@@ -199,7 +210,6 @@ export default function App() {
         });
       } else {
         const existing = parentMap.get(parentHex);
-        // "Worst-case scenario": The parent hex takes the color of its worst child
         existing.ri_class = Math.max(existing.ri_class, point.ri_class);
         existing.aggregated_count += 1;
         parentMap.set(parentHex, existing);
@@ -221,6 +231,8 @@ export default function App() {
     }
   }, []);
 
+  const HEX_ELEVATION = 30; // Height of the 3D hexagons in meters
+
   const layers = [
     new H3HexagonLayer({
       id: 'h3-hexagon-layer',
@@ -229,6 +241,8 @@ export default function App() {
       wireframe: true,
       filled: true,
       extruded: true,
+      elevationScale: 1,
+      getElevation: () => HEX_ELEVATION,
       getHexagon: (d: HexData) => d.h3_hexagon_id,
       getFillColor: (d: HexData) => {
         switch (d.ri_class) {
@@ -242,6 +256,24 @@ export default function App() {
       getLineColor: [0, 0, 0, 200],
       lineWidthMinPixels: 1,
       onHover
+    }),
+    new TextLayer({
+      id: 'h3-text-layer',
+      data: aggregatedData,
+      getPosition: (d: HexData) => {
+        const [lat, lng] = cellToLatLng(d.h3_hexagon_id);
+        return [lng, lat, 2]; // Place it at the base inside the hexagon
+      },
+      getText: (d: HexData) => d.ri_class.toString(),
+      getSize: 24,
+      getColor: [255, 255, 255, 255],
+      getAngle: 0,
+      getTextAnchor: 'middle',
+      getAlignmentBaseline: 'center',
+      billboard: true, // This ensures it stays upright to the user's viewport
+      fontFamily: 'Inter, sans-serif',
+      fontWeight: 'bold',
+      parameters: { depthTest: false }, // Disables depth testing so it's always visible even inside the 3D hexagon
     })
   ];
 
@@ -250,7 +282,6 @@ export default function App() {
     bgClass: 'bg-zinc-500/20', textClass: 'text-zinc-400', borderClass: 'border-zinc-500/30'
   } : null;
 
-  // Derived map info
   const bearing = viewState.bearing ?? 0;
   const pitch = viewState.pitch ?? 0;
   const scale = computeScale(viewState.zoom, viewState.latitude);
@@ -258,7 +289,6 @@ export default function App() {
   const resetNorth = () => {
     setViewState(prev => ({ ...prev, bearing: 0, pitch: 0 }));
   };
-
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-zinc-900 font-sans text-white">
       <DeckGL
@@ -288,14 +318,12 @@ export default function App() {
         >
           <div className={`
             min-w-[260px] rounded-xl border ${severityInfo.borderClass}
-            bg-zinc-900/95 backdrop-blur-xl shadow-2xl
+            bg-zinc-950/95 backdrop-blur-xl shadow-[0_8px_32px_rgba(0,0,0,0.6)]
             overflow-hidden transition-all duration-150
           `}>
-            {/* Severity color accent bar */}
             <div className="h-1" style={{ background: `linear-gradient(90deg, ${severityInfo.color}, transparent)` }} />
 
             <div className="p-3.5 space-y-3">
-              {/* Hex ID */}
               <div className="flex items-center gap-2">
                 <Hexagon size={14} className="text-zinc-500 shrink-0" />
                 <span className="text-[11px] font-mono text-zinc-400 truncate">
@@ -303,7 +331,6 @@ export default function App() {
                 </span>
               </div>
 
-              {/* Severity Badge */}
               <div className="flex items-center justify-between">
                 <span className="text-xs text-zinc-500 uppercase tracking-wider">Severity</span>
                 <span className={`
@@ -315,7 +342,6 @@ export default function App() {
                 </span>
               </div>
 
-              {/* Stats row */}
               <div className="flex items-center gap-4 pt-1 border-t border-zinc-800">
                 <div className="flex items-center gap-1.5">
                   <Activity size={12} className="text-zinc-500" />
@@ -337,26 +363,25 @@ export default function App() {
         </div>
       )}
 
-      {/* ═══════════════════════════════════════════════════════
-           RIGHT EDGE — Compass + Layer Switcher (vertical stack)
-         ═══════════════════════════════════════════════════════ */}
+      {/* ═══════════════════════════════════════════════
+           RIGHT EDGE — Compass + Layer Switcher
+         ═══════════════════════════════════════════════ */}
       <div className="absolute right-6 bottom-8 z-40 flex flex-col items-end gap-3">
 
-        {/* ── Compass Rose ── */}
+        {/* Compass */}
         <button
           onClick={resetNorth}
           title={bearing === 0 && pitch === 0 ? 'Facing North' : 'Reset to North'}
           className={`
             group relative w-14 h-14 rounded-full
-            bg-zinc-900/90 backdrop-blur-md border shadow-2xl
-            flex items-center justify-center cursor-pointer
+            bg-zinc-950/95 backdrop-blur-xl shadow-[0_8px_32px_rgba(0,0,0,0.6)]
+            border flex items-center justify-center cursor-pointer
             transition-all duration-300
             ${bearing !== 0 || pitch !== 0
-              ? 'border-blue-500/40 hover:border-blue-400/60 hover:shadow-blue-500/10'
-              : 'border-zinc-700 hover:border-zinc-500'}
+              ? 'border-blue-500/40 hover:border-blue-400/60'
+              : 'border-zinc-700/80 hover:border-zinc-500'}
           `}
         >
-          {/* Cardinal tick marks — rotate with the map */}
           <div
             className="absolute inset-0 transition-transform duration-300 ease-out"
             style={{ transform: `rotate(${-bearing}deg)` } as CSSProperties}
@@ -367,7 +392,6 @@ export default function App() {
             <div className="absolute left-[4px] top-1/2 -translate-y-1/2 h-[2px] w-[5px] rounded-full bg-zinc-600" />
           </div>
 
-          {/* Needle */}
           <Navigation2
             size={22}
             className="transition-transform duration-300 ease-out drop-shadow-md"
@@ -379,7 +403,6 @@ export default function App() {
             strokeWidth={1.5}
           />
 
-          {/* Floating "N" label */}
           <span
             className="absolute text-[9px] font-bold tracking-widest transition-all duration-300 ease-out pointer-events-none"
             style={{
@@ -391,14 +414,14 @@ export default function App() {
           </span>
         </button>
 
-        {/* ── Map Layer Switcher ── */}
+        {/* Layer Switcher */}
         <div
           onMouseEnter={() => setLayerPickerOpen(true)}
           onMouseLeave={() => setLayerPickerOpen(false)}
         >
           {!layerPickerOpen && (
             <button
-              className="flex items-center gap-2 bg-zinc-900/90 backdrop-blur-md border border-zinc-700 rounded-xl px-4 py-3 shadow-2xl hover:border-zinc-500 transition-colors cursor-pointer"
+              className={`flex items-center gap-2 ${PANEL} rounded-xl px-4 py-3 hover:!border-zinc-500 transition-colors cursor-pointer`}
               onClick={() => setLayerPickerOpen(true)}
             >
               <MapIcon size={18} className="text-zinc-300" />
@@ -407,12 +430,12 @@ export default function App() {
           )}
 
           {layerPickerOpen && (
-            <div className="bg-zinc-900/95 backdrop-blur-xl border border-zinc-700 rounded-xl p-3 shadow-2xl">
+            <div className={`${PANEL} rounded-xl p-3`}>
               <div className="flex items-center gap-2 mb-3 px-1">
                 <MapIcon size={14} className="text-zinc-400" />
                 <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Map Type</span>
               </div>
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 {(Object.keys(MAP_STYLES) as MapStyleKey[]).map((key) => {
                   const s = MAP_STYLES[key];
                   const isActive = key === activeMapStyle;
@@ -422,10 +445,7 @@ export default function App() {
                       onClick={() => { setActiveMapStyle(key); setLayerPickerOpen(false); }}
                       className={`
                         group flex flex-col items-center gap-1.5 p-1.5 rounded-lg transition-all cursor-pointer
-                        ${isActive
-                          ? 'bg-blue-600/20 ring-2 ring-blue-500'
-                          : 'hover:bg-zinc-800'
-                        }
+                        ${isActive ? 'bg-blue-600/20 ring-2 ring-blue-500' : 'hover:bg-zinc-800'}
                       `}
                     >
                       <div className={`
@@ -435,7 +455,7 @@ export default function App() {
                         <img
                           src={s.thumbnail}
                           alt={s.label}
-                          className="w-full h-full object-cover"
+                          className={`w-full h-full object-cover ${key === 'dark' ? 'brightness-[0.35] saturate-50 contrast-125' : ''}`}
                           draggable={false}
                         />
                       </div>
@@ -451,51 +471,48 @@ export default function App() {
         </div>
       </div>
 
-      {/* ═══════════════════════════════════════════════════════
-           BOTTOM-LEFT — Scale Bar · Coordinates · Tile Status
-         ═══════════════════════════════════════════════════════ */}
+      {/* ═══════════════════════════════════════════════
+           BOTTOM-LEFT — Scale Bar + Coords + Tile Status
+         ═══════════════════════════════════════════════ */}
       <div className="absolute bottom-6 left-6 z-30 flex flex-col gap-2.5">
-        {/* Scale Bar */}
         <div className="flex flex-col items-start">
-          <span className="text-[10px] font-medium text-zinc-400 mb-1 tabular-nums">
+          <span className="text-[10px] font-semibold text-white/90 mb-1 tabular-nums drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)]">
             {scale.label}
           </span>
           <div className="relative" style={{ width: scale.widthPx }}>
-            <div className="h-[3px] rounded-full w-full bg-gradient-to-r from-zinc-300 to-zinc-500" />
-            <div className="absolute left-0 -top-[3px] w-[2px] h-[9px] bg-zinc-300 rounded-full" />
-            <div className="absolute right-0 -top-[3px] w-[2px] h-[9px] bg-zinc-500 rounded-full" />
+            <div className="h-[3px] rounded-full w-full bg-gradient-to-r from-white/90 to-white/50 shadow-[0_1px_3px_rgba(0,0,0,0.6)]" />
+            <div className="absolute left-0 -top-[3px] w-[2px] h-[9px] bg-white/90 rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.5)]" />
+            <div className="absolute right-0 -top-[3px] w-[2px] h-[9px] bg-white/60 rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.5)]" />
           </div>
         </div>
 
-        {/* Coordinates + Bearing + Tile status */}
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-2 bg-zinc-900/80 backdrop-blur-sm rounded-lg px-3 py-1.5 border border-zinc-800">
-            <span className="text-[10px] font-mono text-zinc-500 tabular-nums">
+          <div className={`flex items-center gap-2 ${PANEL} !border-zinc-800/80 rounded-lg px-3 py-1.5`}>
+            <span className="text-[10px] font-mono text-zinc-400 tabular-nums">
               {viewState.latitude.toFixed(5)}, {viewState.longitude.toFixed(5)}
             </span>
             <span className="text-zinc-700">|</span>
-            <span className="text-[10px] font-mono text-zinc-500 tabular-nums">
+            <span className="text-[10px] font-mono text-zinc-400 tabular-nums">
               Z{viewState.zoom.toFixed(1)}
             </span>
             {(bearing !== 0 || pitch !== 0) && (
               <>
                 <span className="text-zinc-700">|</span>
                 <span className="text-[10px] font-mono text-blue-400/80 tabular-nums">
-                  {Math.round(bearing)}° bearing · {Math.round(pitch)}° tilt
+                  {Math.round(bearing)}&deg; bearing &middot; {Math.round(pitch)}&deg; tilt
                 </span>
               </>
             )}
           </div>
 
-          {/* Tile loading indicator */}
           <div className={`
-            flex items-center gap-1.5 bg-zinc-900/80 backdrop-blur-sm rounded-lg px-2.5 py-1.5 border
+            flex items-center gap-1.5 ${PANEL} !border-zinc-800/80 rounded-lg px-2.5 py-1.5
             transition-all duration-500
-            ${tilesLoaded ? 'border-zinc-800' : 'border-blue-500/30'}
+            ${!tilesLoaded ? '!border-blue-500/30' : ''}
           `}>
             {tilesLoaded ? (
               <>
-                <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_4px_rgb(16,185,129)]" />
+                <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_6px_rgb(16,185,129)]" />
                 <span className="text-[10px] text-zinc-500">Ready</span>
               </>
             ) : (
@@ -508,55 +525,100 @@ export default function App() {
         </div>
       </div>
 
-      {/* Control Panel */}
-      <div className="absolute top-6 left-6 w-96 bg-zinc-900/90 backdrop-blur-md border border-zinc-700 rounded-xl p-6 shadow-2xl">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="p-2 rounded-lg">
-            <img src="/PlotHole.svg" width="30" height="30"/>
-          </div>
-          <div>
-            <h1 className="text-xl font-bold tracking-tight">PlotHole</h1>
-            <p className="text-xs text-zinc-400">Predictive Pavement Profilometry</p>
+      {/* ═══════════════════════════════════════════════
+           CONTROL PANEL — Redesigned
+         ═══════════════════════════════════════════════ */}
+      <div className={`absolute top-6 left-6 w-[340px] ${PANEL} rounded-2xl overflow-hidden`}>
+
+        {/* ── Header ── */}
+        <div className="px-5 pt-5 pb-4 border-b border-zinc-800/60">
+          <div className="flex items-center gap-3">
+            <div className="relative w-9 h-9 flex items-center justify-center">
+              <img
+                src="/PlotHole.svg"
+                width="28"
+                height="28"
+                className="animate-[spin_8s_linear_infinite]"
+              />
+            </div>
+            <div className="flex-1">
+              <h1 className="text-lg font-bold tracking-tight leading-none">PlotHole</h1>
+              <p className="text-[11px] text-zinc-500 mt-0.5">Predictive Pavement Profilometry</p>
+            </div>
+            {/* Live hex count badge */}
+            <div className="flex flex-col items-end">
+              {loading ? (
+                <span className="text-blue-400 animate-pulse text-xs">Loading…</span>
+              ) : (
+                <span className="font-mono text-sm font-bold text-white tabular-nums">
+                  {aggregatedData.length}
+                </span>
+              )}
+              <span className="text-[10px] text-zinc-500">hexes</span>
+            </div>
           </div>
         </div>
 
-        <div className="mb-6">
-          <label className="flex items-center gap-2 text-sm font-medium text-zinc-300 mb-2">
-            <Layers size={16} />
-            Data Aggregation View
-          </label>
-          <select
-            className="w-full bg-zinc-800 border border-zinc-700 text-white text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-2.5"
-            value={activeView}
-            onChange={(e) => setActiveView(e.target.value)}
-          >
-            <option value="view_latest_road_state">Latest Assessment (Raw)</option>
-            <option value="view_average_road_state">Historical Average (Noise Reduction)</option>
-            <option value="view_worst_case_road_state">Worst-Case Severity (Hazard Priority)</option>
-          </select>
+        {/* ── View Switcher — Segmented Control ── */}
+        <div className="px-4 py-3 border-b border-zinc-800/60">
+          <span className="text-[10px] font-semibold text-zinc-500 uppercase tracking-widest mb-2 block">
+            Aggregation View
+          </span>
+          <div className="grid grid-cols-3 gap-1.5 bg-zinc-900/60 rounded-xl p-1">
+            {VIEW_OPTIONS.map((opt) => {
+              const isActive = activeView === opt.key;
+              const IconComp = opt.icon;
+              return (
+                <button
+                  key={opt.key}
+                  onClick={() => setActiveView(opt.key)}
+                  className={`
+                    relative flex flex-col items-center gap-1 py-2.5 px-1 rounded-lg
+                    transition-all duration-200 cursor-pointer text-center
+                    ${isActive
+                      ? 'bg-blue-600/20 shadow-lg'
+                      : 'hover:bg-zinc-800/80'}
+                  `}
+                >
+                  {/* Active indicator bar */}
+                  {isActive && (
+                    <div className="absolute top-0 inset-x-3 h-[2px] rounded-full bg-blue-500" />
+                  )}
+                  <IconComp
+                    size={16}
+                    className={`transition-colors ${isActive ? 'text-blue-400' : 'text-zinc-500'}`}
+                  />
+                  <span className={`text-[11px] font-semibold leading-tight ${isActive ? 'text-blue-300' : 'text-zinc-400'}`}>
+                    {opt.label}
+                  </span>
+                  <span className={`text-[9px] leading-tight ${isActive ? 'text-blue-400/60' : 'text-zinc-600'}`}>
+                    {opt.desc}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="flex items-center justify-between mb-6 text-sm">
-          <span className="text-zinc-400">Active Datapoints:</span>
-          {loading ? (
-            <span className="text-blue-400 animate-pulse">Fetching...</span>
-          ) : (
-            <span className="font-mono bg-zinc-800 px-2 py-1 rounded border border-zinc-700">
-              {aggregatedData.length} active hexes
+        {/* ── Severity Legend — Compact Grid ── */}
+        <div className="px-4 py-3">
+          <div className="flex items-center gap-1.5 mb-2.5">
+            <Info size={12} className="text-zinc-500" />
+            <span className="text-[10px] font-semibold text-zinc-500 uppercase tracking-widest">
+              Severity Legend
             </span>
-          )}
-        </div>
-
-        <div className="pt-4 border-t border-zinc-700">
-          <div className="flex items-center gap-2 mb-3 text-sm text-zinc-300">
-            <Info size={16} />
-            <span>Severity Legend</span>
           </div>
-          <div className="space-y-2 text-sm">
+          <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
             {SEVERITY_CONFIG.map((s, i) => (
-              <div key={i} className="flex items-center gap-3">
-                <div className="w-4 h-4 rounded" style={{ backgroundColor: s.color }} />
-                <span>Class {i}: {s.label} / {s.tag}</span>
+              <div key={i} className="flex items-center gap-2">
+                <div
+                  className="w-3 h-3 rounded-sm shrink-0 shadow-[0_0_6px_rgba(0,0,0,0.3)]"
+                  style={{ backgroundColor: s.color }}
+                />
+                <div className="flex items-baseline gap-1 min-w-0">
+                  <span className="text-[11px] font-semibold text-zinc-300">{i}</span>
+                  <span className="text-[11px] text-zinc-500 truncate">{s.label}</span>
+                </div>
               </div>
             ))}
           </div>
