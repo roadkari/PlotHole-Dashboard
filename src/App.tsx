@@ -2,10 +2,10 @@ import { useState, useEffect, useMemo, useRef, useCallback, type CSSProperties }
 import DeckGL from '@deck.gl/react';
 import { Map as MapGL } from 'react-map-gl/maplibre';
 import { H3HexagonLayer } from '@deck.gl/geo-layers';
-import { TextLayer } from '@deck.gl/layers';
-import { Layers, Info, Hexagon, Activity, Map as MapIcon, Navigation2, Loader, Clock, BarChart3, AlertTriangle } from 'lucide-react';
+import { TextLayer, ScatterplotLayer } from '@deck.gl/layers';
+import { Layers, Info, Hexagon, Activity, Map as MapIcon, Navigation2, Loader, Clock, BarChart3, AlertTriangle, Search, LocateFixed } from 'lucide-react';
 import { supabase } from './lib/supabase';
-import { cellToLatLng, cellToParent, getResolution } from 'h3-js';
+import { cellToLatLng, cellToParent, getResolution, cellToChildren } from 'h3-js';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { MapViewState } from '@deck.gl/core';
 
@@ -143,6 +143,10 @@ export default function App() {
   const [tilesLoaded, setTilesLoaded] = useState(true);
   const hasInitialView = useRef(false);
   const mapRef = useRef<any>(null);
+  const [activeSeverities, setActiveSeverities] = useState<number[]>([0, 1, 2, 3]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isSearching, setIsSearching] = useState(false);
+  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
 
   const [viewState, setViewState] = useState<MapViewState>({
     longitude: 72.8777,
@@ -219,6 +223,50 @@ export default function App() {
     return Array.from(parentMap.values());
   }, [rawData, viewState.zoom]);
 
+  const filteredData = useMemo(() => {
+    return aggregatedData.filter(d => activeSeverities.includes(d.ri_class));
+  }, [aggregatedData, activeSeverities]);
+
+  const hierarchicalData = useMemo(() => {
+    if (!filteredData.length || !rawData.length) return [];
+    
+    const targetRes = getResolution(filteredData[0].h3_hexagon_id);
+    const rawRes = getResolution(rawData[0].h3_hexagon_id);
+    const childRes = Math.min(targetRes + 1, rawRes);
+    
+    if (targetRes === childRes) return filteredData.map(d => ({ ...d, isTarget: true }));
+
+    const childMap = new Set<string>();
+    rawData.forEach(point => {
+      if (activeSeverities.includes(point.ri_class)) {
+        try {
+          const childHex = cellToParent(point.h3_hexagon_id, childRes);
+          childMap.add(childHex);
+        } catch (e) {
+          childMap.add(point.h3_hexagon_id);
+        }
+      }
+    });
+
+    const result = [];
+    for (const parent of filteredData) {
+      try {
+        const children = cellToChildren(parent.h3_hexagon_id, childRes);
+        for (const childHex of children) {
+          result.push({
+            ...parent,
+            h3_hexagon_id: childHex,
+            isTarget: childMap.has(childHex),
+            parent_id: parent.h3_hexagon_id
+          });
+        }
+      } catch (err) {
+        result.push({ ...parent, isTarget: true });
+      }
+    }
+    return result;
+  }, [filteredData, rawData, activeSeverities]);
+
   const onHover = useCallback((info: any) => {
     if (info.object) {
       setHoverInfo({
@@ -231,35 +279,89 @@ export default function App() {
     }
   }, []);
 
-  const HEX_ELEVATION = 30; // Height of the 3D hexagons in meters
-
   const layers = [
+    // Layer 1: The large parent hexagon (Flat 2D Zone)
     new H3HexagonLayer({
-      id: 'h3-hexagon-layer',
-      data: aggregatedData,
+      id: 'h3-hexagon-layer-parent',
+      data: filteredData,
+      pickable: true,
+      wireframe: false,
+      stroked: true,
+      filled: true,
+      extruded: false,
+      getHexagon: (d: any) => d.h3_hexagon_id,
+      getFillColor: (d: any) => {
+        let color: [number, number, number];
+        switch (d.ri_class) {
+          case 0: color = [34, 197, 94]; break;
+          case 1: color = [234, 179, 8]; break;
+          case 2: color = [249, 115, 22]; break;
+          case 3: color = [239, 68, 68]; break;
+          default: color = [100, 116, 139]; break;
+        }
+        return [color[0], color[1], color[2], 100] as [number, number, number, number];
+      },
+      getLineColor: [0, 0, 0, 150] as [number, number, number, number],
+      lineWidthMinPixels: 2,
+      parameters: { depthTest: false }, // Guarantee overlay on top of basemap without z-fighting
+      onHover
+    }),
+
+    // Layer 2: The small empty child hexagons (Flat 2D Wireframes)
+    new H3HexagonLayer({
+      id: 'h3-hexagon-layer-children-empty',
+      data: hierarchicalData.filter(d => !d.isTarget),
+      pickable: true,
+      wireframe: false,
+      stroked: true,
+      filled: true,
+      extruded: false,
+      getHexagon: (d: any) => d.h3_hexagon_id,
+      getFillColor: [0, 0, 0, 0] as [number, number, number, number], // Fully transparent
+      getLineColor: [0, 0, 0, 120] as [number, number, number, number],
+      lineWidthMinPixels: 1,
+      parameters: { depthTest: false }, // Guarantee overlay on top of parent zone
+      onHover
+    }),
+
+    // Layer 3: The actual pothole targets (3D Towers)
+    new H3HexagonLayer({
+      id: 'h3-hexagon-layer-children-target',
+      data: hierarchicalData.filter(d => d.isTarget),
       pickable: true,
       wireframe: true,
       filled: true,
       extruded: true,
       elevationScale: 1,
-      getElevation: () => HEX_ELEVATION,
-      getHexagon: (d: HexData) => d.h3_hexagon_id,
-      getFillColor: (d: HexData) => {
+      getElevation: (d: any) => {
+        let baseElev = 1;
         switch (d.ri_class) {
-          case 0: return [34, 197, 94, 180];
-          case 1: return [234, 179, 8, 180];
-          case 2: return [249, 115, 22, 180];
-          case 3: return [239, 68, 68, 180];
-          default: return [100, 116, 139, 180];
+          case 0: baseElev = 1; break;
+          case 1: baseElev = 4; break;
+          case 2: baseElev = 10; break;
+          case 3: baseElev = 20; break;
         }
+        return baseElev * 2;
       },
-      getLineColor: [0, 0, 0, 200],
+      getHexagon: (d: any) => d.h3_hexagon_id,
+      getFillColor: (d: any) => {
+        let color: [number, number, number];
+        switch (d.ri_class) {
+          case 0: color = [34, 197, 94]; break;
+          case 1: color = [234, 179, 8]; break;
+          case 2: color = [249, 115, 22]; break;
+          case 3: color = [239, 68, 68]; break;
+          default: color = [100, 116, 139]; break;
+        }
+        return [Math.floor(color[0] * 0.4), Math.floor(color[1] * 0.4), Math.floor(color[2] * 0.4), 255] as [number, number, number, number];
+      },
+      getLineColor: [0, 0, 0, 200] as [number, number, number, number],
       lineWidthMinPixels: 1,
       onHover
     }),
     new TextLayer({
       id: 'h3-text-layer',
-      data: aggregatedData,
+      data: filteredData,
       getPosition: (d: HexData) => {
         const [lat, lng] = cellToLatLng(d.h3_hexagon_id);
         return [lng, lat, 2]; // Place it at the base inside the hexagon
@@ -274,7 +376,31 @@ export default function App() {
       fontFamily: 'Inter, sans-serif',
       fontWeight: 'bold',
       parameters: { depthTest: false }, // Disables depth testing so it's always visible even inside the 3D hexagon
-    })
+    }),
+    ...(userLocation ? [
+      new ScatterplotLayer({
+        id: 'user-location-ring',
+        data: [userLocation],
+        getPosition: d => [d.lng, d.lat, 1],
+        getFillColor: [59, 130, 246, 40],
+        getRadius: 30,
+        radiusUnits: 'pixels',
+        pickable: false,
+        parameters: { depthTest: false },
+      }),
+      new ScatterplotLayer({
+        id: 'user-location-dot',
+        data: [userLocation],
+        getPosition: d => [d.lng, d.lat, 2],
+        getFillColor: [59, 130, 246, 255],
+        getLineColor: [255, 255, 255, 255],
+        lineWidthMinPixels: 2,
+        getRadius: 8,
+        radiusUnits: 'pixels',
+        pickable: false,
+        parameters: { depthTest: false },
+      })
+    ] : [])
   ];
 
   const severityInfo = hoverInfo ? SEVERITY_CONFIG[hoverInfo.object.ri_class] ?? {
@@ -317,7 +443,7 @@ export default function App() {
           }}
         >
           <div className={`
-            min-w-[260px] rounded-xl border ${severityInfo.borderClass}
+            min-w-65 rounded-xl border ${severityInfo.borderClass}
             bg-zinc-950/95 backdrop-blur-xl shadow-[0_8px_32px_rgba(0,0,0,0.6)]
             overflow-hidden transition-all duration-150
           `}>
@@ -333,13 +459,19 @@ export default function App() {
 
               <div className="flex items-center justify-between">
                 <span className="text-xs text-zinc-500 uppercase tracking-wider">Severity</span>
-                <span className={`
-                  inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold
-                  ${severityInfo.bgClass} ${severityInfo.textClass} border ${severityInfo.borderClass}
-                `}>
-                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: severityInfo.color }} />
-                  Class {hoverInfo.object.ri_class}: {severityInfo.label}
-                </span>
+                {hoverInfo.object.isTarget === false ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-zinc-900/80 text-zinc-400 border border-zinc-700/50">
+                    Safe Sub-zone
+                  </span>
+                ) : (
+                  <span className={`
+                    inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold
+                    ${severityInfo.bgClass} ${severityInfo.textClass} border ${severityInfo.borderClass}
+                  `}>
+                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: severityInfo.color }} />
+                    Class {hoverInfo.object.ri_class}: {severityInfo.label}
+                  </span>
+                )}
               </div>
 
               <div className="flex items-center gap-4 pt-1 border-t border-zinc-800">
@@ -368,6 +500,61 @@ export default function App() {
          ═══════════════════════════════════════════════ */}
       <div className="absolute right-6 bottom-8 z-40 flex flex-col items-end gap-3">
 
+        {/* Find Me (Geolocation) */}
+        <button
+          onClick={() => {
+            if ('geolocation' in navigator) {
+              navigator.geolocation.getCurrentPosition((pos) => {
+                setUserLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+                setViewState({
+                  longitude: pos.coords.longitude,
+                  latitude: pos.coords.latitude,
+                  zoom: 17,
+                  pitch: 45,
+                  bearing: 0,
+                  transitionDuration: 1500
+                } as any);
+              });
+            }
+          }}
+          title="My Location"
+          className={`
+            group relative w-12 h-12 rounded-full
+            bg-zinc-950/95 backdrop-blur-xl shadow-[0_8px_32px_rgba(0,0,0,0.6)]
+            border flex items-center justify-center cursor-pointer
+            transition-all duration-300
+            ${userLocation ? 'border-blue-500/50 shadow-[0_0_15px_rgba(59,130,246,0.2)]' : 'border-zinc-700/80 hover:border-zinc-500'}
+          `}
+        >
+          <LocateFixed size={20} className={userLocation ? 'text-blue-400' : 'text-zinc-400 group-hover:text-zinc-200'} />
+        </button>
+
+        {/* Jump to Data */}
+        <button
+          onClick={() => {
+            if (filteredData.length > 0) {
+              const [lat, lng] = cellToLatLng(filteredData[0].h3_hexagon_id);
+              setViewState({
+                longitude: lng,
+                latitude: lat,
+                zoom: 19,
+                pitch: 45,
+                bearing: 0,
+                transitionDuration: 1000
+              } as any);
+            }
+          }}
+          title="Jump to Data"
+          className={`
+            group relative w-12 h-12 rounded-full
+            bg-zinc-950/95 backdrop-blur-xl shadow-[0_8px_32px_rgba(0,0,0,0.6)]
+            border border-zinc-700/80 hover:border-zinc-500 flex items-center justify-center cursor-pointer
+            transition-all duration-300
+          `}
+        >
+          <Hexagon size={20} className="text-orange-400/80 group-hover:text-orange-300" />
+        </button>
+
         {/* Compass */}
         <button
           onClick={resetNorth}
@@ -386,10 +573,10 @@ export default function App() {
             className="absolute inset-0 transition-transform duration-300 ease-out"
             style={{ transform: `rotate(${-bearing}deg)` } as CSSProperties}
           >
-            <div className="absolute top-[4px] left-1/2 -translate-x-1/2 w-[2px] h-[6px] rounded-full bg-red-400/80" />
-            <div className="absolute bottom-[4px] left-1/2 -translate-x-1/2 w-[2px] h-[5px] rounded-full bg-zinc-600" />
-            <div className="absolute right-[4px] top-1/2 -translate-y-1/2 h-[2px] w-[5px] rounded-full bg-zinc-600" />
-            <div className="absolute left-[4px] top-1/2 -translate-y-1/2 h-[2px] w-[5px] rounded-full bg-zinc-600" />
+            <div className="absolute top-1t-1/2 -translate-x-1/2 w-0.5-[6px] rounded-full bg-red-400/80" />
+            <div className="absolute bottom-1 left-1/2 -translate-x-1/2 w-0.5 h-1.25 rounded-full bg-zinc-600" />
+            <div className="absolute right-1 top-1/2 -translate-y-1/2 h-0.5 w-1.25rounded-full bg-zinc-600" />
+            <div className="absolute left-1 top-1/2 -translate-y-1/2 h-0.5 w-1.25 rounded-full bg-zinc-600" />
           </div>
 
           <Navigation2
@@ -421,7 +608,7 @@ export default function App() {
         >
           {!layerPickerOpen && (
             <button
-              className={`flex items-center gap-2 ${PANEL} rounded-xl px-4 py-3 hover:!border-zinc-500 transition-colors cursor-pointer`}
+              className={`flex items-center gap-2 ${PANEL} rounded-xl px-4 py-3 hover:border-zinc-500! transition-colors cursor-pointer`}
               onClick={() => setLayerPickerOpen(true)}
             >
               <MapIcon size={18} className="text-zinc-300" />
@@ -480,14 +667,14 @@ export default function App() {
             {scale.label}
           </span>
           <div className="relative" style={{ width: scale.widthPx }}>
-            <div className="h-[3px] rounded-full w-full bg-gradient-to-r from-white/90 to-white/50 shadow-[0_1px_3px_rgba(0,0,0,0.6)]" />
-            <div className="absolute left-0 -top-[3px] w-[2px] h-[9px] bg-white/90 rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.5)]" />
-            <div className="absolute right-0 -top-[3px] w-[2px] h-[9px] bg-white/60 rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.5)]" />
+            <div className="h-0.75rounded-full w-full bg-linear-to-rrom-white/90 to-white/50 shadow-[0_1px_3px_rgba(0,0,0,0.6)]" />
+            <div className="absolute left-0 -top-0.75 w-0.5 h-2.25 bg-white/90 rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.5)]" />
+            <div className="absolute right-0 -top-0.75 w-0.5 h-2.25 bg-white/60 rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.5)]" />
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <div className={`flex items-center gap-2 ${PANEL} !border-zinc-800/80 rounded-lg px-3 py-1.5`}>
+          <div className={`flex items-center gap-2 ${PANEL} border-zinc-800/80! rounded-lg px-3 py-1.5`}>
             <span className="text-[10px] font-mono text-zinc-400 tabular-nums">
               {viewState.latitude.toFixed(5)}, {viewState.longitude.toFixed(5)}
             </span>
@@ -506,9 +693,9 @@ export default function App() {
           </div>
 
           <div className={`
-            flex items-center gap-1.5 ${PANEL} !border-zinc-800/80 rounded-lg px-2.5 py-1.5
+            flex items-center gap-1.5 ${PANEL} border-zinc-800/80! rounded-lg px-2.5 py-1.5
             transition-all duration-500
-            ${!tilesLoaded ? '!border-blue-500/30' : ''}
+            ${!tilesLoaded ? 'border-blue-500/30!' : ''}
           `}>
             {tilesLoaded ? (
               <>
@@ -528,7 +715,7 @@ export default function App() {
       {/* ═══════════════════════════════════════════════
            CONTROL PANEL — Redesigned
          ═══════════════════════════════════════════════ */}
-      <div className={`absolute top-6 left-6 w-[340px] ${PANEL} rounded-2xl overflow-hidden`}>
+      <div className={`absolute top-6 left-6 w-85 ${PANEL} rounded-2xl overflow-hidden`}>
 
         {/* ── Header ── */}
         <div className="px-5 pt-5 pb-4 border-b border-zinc-800/60">
@@ -544,17 +731,51 @@ export default function App() {
               <p className="text-[11px] text-zinc-500 mt-0.5">Predictive Pavement Profilometry</p>
             </div>
             {/* Live hex count badge */}
-            <div className="flex flex-col items-center">
-              {loading ? (
-                <span className="text-blue-400 animate-pulse text-xs">Loading…</span>
-              ) : (
-                <span className="font-mono text-sm font-bold text-white tabular-nums">
-                  {aggregatedData.length}
-                </span>
-              )}
-              <span className="text-[10px] text-zinc-500">hexes</span>
+            <div className="flex flex-col items-center justify-center relative w-11 h-11">
+               <Hexagon size={38} className={`text-blue-500/60 fill-blue-500/10 ${loading ? 'animate-[spin_500ms_linear_infinite]' : ''}`} strokeWidth={1.5} />
+               <span className="absolute inset-0 flex items-center justify-center font-mono text-[11px] font-bold text-blue-400 tabular-nums">
+                 {loading ? '···' : filteredData.length}
+               </span>
             </div>
           </div>
+
+          {/* Search Bar */}
+          <form 
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!searchQuery.trim()) return;
+              setIsSearching(true);
+              try {
+                const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(searchQuery)}&format=json&limit=1`);
+                const data = await res.json();
+                if (data && data.length > 0) {
+                  setViewState({
+                    ...viewState,
+                    longitude: parseFloat(data[0].lon),
+                    latitude: parseFloat(data[0].lat),
+                    zoom: 16,
+                    transitionDuration: 2000,
+                  } as any);
+                  setSearchQuery('');
+                }
+              } catch (err) {
+                console.error('Geocoding error:', err);
+              } finally {
+                setIsSearching(false);
+              }
+            }}
+            className="mt-4 relative flex items-center"
+          >
+            <Search size={14} className="absolute left-3 text-zinc-500" />
+            <input 
+              type="text"
+              placeholder="Search location..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full bg-zinc-900/50 border border-zinc-700/50 rounded-lg py-2 pl-9 pr-3 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-blue-500/50 focus:bg-zinc-900 transition-all"
+            />
+            {isSearching && <Loader size={12} className="absolute right-3 text-blue-400 animate-spin" />}
+          </form>
         </div>
 
         {/* ── View Switcher — Segmented Control ── */}
@@ -580,7 +801,7 @@ export default function App() {
                 >
                   {/* Active indicator bar */}
                   {isActive && (
-                    <div className="absolute top-0 inset-x-3 h-[2px] rounded-full bg-blue-500" />
+                    <div className="absolute top-0 inset-x-3 h-0.5 rounded-full bg-blue-500" />
                   )}
                   <IconComp
                     size={16}
@@ -606,19 +827,35 @@ export default function App() {
               Severity Legend
             </span>
           </div>
-          <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
-            {SEVERITY_CONFIG.map((s, i) => (
-              <div key={i} className="flex items-center gap-2">
-                <div
-                  className="w-3 h-3 rounded-sm shrink-0 shadow-[0_0_6px_rgba(0,0,0,0.3)]"
-                  style={{ backgroundColor: s.color }}
-                />
-                <div className="flex items-baseline gap-1 min-w-0">
-                  <span className="text-[11px] font-semibold text-zinc-300">{i}</span>
-                  <span className="text-[11px] text-zinc-500 truncate">{s.label}</span>
-                </div>
-              </div>
-            ))}
+          <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+            {SEVERITY_CONFIG.map((s, i) => {
+              const isActive = activeSeverities.includes(i);
+              return (
+                <button 
+                  key={i} 
+                  onClick={() => {
+                    setActiveSeverities(prev => 
+                      prev.includes(i) ? prev.filter(x => x !== i) : [...prev, i]
+                    );
+                  }}
+                  className={`
+                    flex items-center gap-2 p-1.5 rounded-lg border text-left cursor-pointer transition-all duration-200
+                    ${isActive 
+                      ? `bg-zinc-900/80 ${s.borderClass}` 
+                      : 'bg-transparent border-transparent opacity-40 grayscale hover:opacity-80 hover:bg-zinc-900/40'}
+                  `}
+                >
+                  <div
+                    className={`w-3 h-3 rounded-sm shrink-0 shadow-[0_0_6px_rgba(0,0,0,0.3)] ${isActive ? 'scale-100' : 'scale-75'}`}
+                    style={{ backgroundColor: s.color }}
+                  />
+                  <div className="flex items-baseline gap-1 min-w-0">
+                    <span className={`text-[11px] font-semibold ${isActive ? 'text-zinc-200' : 'text-zinc-500'}`}>{i}</span>
+                    <span className={`text-[11px] truncate ${isActive ? 'text-zinc-400' : 'text-zinc-600'}`}>{s.label}</span>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>
