@@ -1,10 +1,10 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import DeckGL from '@deck.gl/react';
 import { Map as MapGL } from 'react-map-gl/maplibre';
 import { H3HexagonLayer } from '@deck.gl/geo-layers';
-import { MapPin, Layers, Info } from 'lucide-react';
+import { MapPin, Layers, Info, Hexagon, Activity } from 'lucide-react';
 import { supabase } from './lib/supabase';
-import { cellToLatLng, cellToParent, getResolution } from 'h3-js'; // Added cellToParent & getResolution
+import { cellToLatLng, cellToParent, getResolution } from 'h3-js';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { MapViewState } from '@deck.gl/core';
 
@@ -14,6 +14,19 @@ interface HexData {
   aggregated_count?: number;
   [key: string]: unknown;
 }
+
+interface HoverInfo {
+  object: HexData;
+  x: number;
+  y: number;
+}
+
+const SEVERITY_CONFIG = [
+  { label: 'Smooth', tag: 'Optimal', color: 'rgb(34, 197, 94)', bgClass: 'bg-green-500/20', textClass: 'text-green-400', borderClass: 'border-green-500/30' },
+  { label: 'Moderate', tag: 'Degrading', color: 'rgb(234, 179, 8)', bgClass: 'bg-yellow-500/20', textClass: 'text-yellow-400', borderClass: 'border-yellow-500/30' },
+  { label: 'Rough', tag: 'Sealing Req.', color: 'rgb(249, 115, 22)', bgClass: 'bg-orange-500/20', textClass: 'text-orange-400', borderClass: 'border-orange-500/30' },
+  { label: 'Severe', tag: 'Failing', color: 'rgb(239, 68, 68)', bgClass: 'bg-red-500/20', textClass: 'text-red-400', borderClass: 'border-red-500/30' },
+];
 
 // Using a universally reliable OpenStreetMap Raster tile to fix your blank white background
 const MAP_STYLE: any = {
@@ -51,6 +64,8 @@ export default function App() {
   const [rawData, setRawData] = useState<any[]>([]);
   const [activeView, setActiveView] = useState('view_latest_road_state');
   const [loading, setLoading] = useState(true);
+  const [hoverInfo, setHoverInfo] = useState<HoverInfo | null>(null);
+  const hasInitialView = useRef(false);
 
   const [viewState, setViewState] = useState<MapViewState>({
     longitude: 72.8777,
@@ -73,16 +88,20 @@ export default function App() {
         } else if (telemetry && telemetry.length > 0) {
           setRawData(telemetry);
 
-          const firstHex = telemetry[0].h3_hexagon_id;
-          const [lat, lng] = cellToLatLng(firstHex);
-          
-          setViewState({
-            longitude: lng,
-            latitude: lat,
-            zoom: 19, 
-            pitch: 45,
-            bearing: 0
-          });
+          // Only fly to the data on the very first load
+          if (!hasInitialView.current) {
+            hasInitialView.current = true;
+            const firstHex = telemetry[0].h3_hexagon_id;
+            const [lat, lng] = cellToLatLng(firstHex);
+            
+            setViewState({
+              longitude: lng,
+              latitude: lat,
+              zoom: 19, 
+              pitch: 45,
+              bearing: 0
+            });
+          }
         }
       } catch (err) {
         console.error('Network error:', err);
@@ -128,6 +147,18 @@ export default function App() {
     return Array.from(parentMap.values());
   }, [rawData, viewState.zoom]);
 
+  const onHover = useCallback((info: any) => {
+    if (info.object) {
+      setHoverInfo({
+        object: info.object as HexData,
+        x: info.x,
+        y: info.y
+      });
+    } else {
+      setHoverInfo(null);
+    }
+  }, []);
+
   const layers = [
     new H3HexagonLayer({
       id: 'h3-hexagon-layer',
@@ -135,7 +166,7 @@ export default function App() {
       pickable: true,
       wireframe: true, // Set to true so you can see the borders of the scaled hexes
       filled: true,
-      extruded: false,
+      extruded: true,
       getHexagon: (d: HexData) => d.h3_hexagon_id,
       getFillColor: (d: HexData) => {
         switch (d.ri_class) {
@@ -147,9 +178,15 @@ export default function App() {
         }
       },
       getLineColor: [0, 0, 0, 200], // Dark borders for visibility
-      lineWidthMinPixels: 1
+      lineWidthMinPixels: 1,
+      onHover
     })
   ];
+
+  const severityInfo = hoverInfo ? SEVERITY_CONFIG[hoverInfo.object.ri_class] ?? {
+    label: 'Unknown', tag: 'N/A', color: 'rgb(100, 116, 139)',
+    bgClass: 'bg-zinc-500/20', textClass: 'text-zinc-400', borderClass: 'border-zinc-500/30'
+  } : null;
 
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-zinc-900 font-sans text-white">
@@ -158,9 +195,6 @@ export default function App() {
         onViewStateChange={({ viewState }) => setViewState(viewState as unknown as MapViewState)}
         controller={true}
         layers={layers}
-        getTooltip={({ object }) => 
-          object ? `Hex ID: ${object.h3_hexagon_id}\nSeverity Class: ${object.ri_class}\nContained Points: ${object.aggregated_count || 1}` : null
-        }
       >
         <MapGL 
           mapStyle={MAP_STYLE} 
@@ -169,6 +203,67 @@ export default function App() {
         />
       </DeckGL>
 
+      {/* Floating Hex Metadata Tooltip */}
+      {hoverInfo && severityInfo && (
+        <div
+          className="pointer-events-none absolute z-50"
+          style={{
+            left: hoverInfo.x + 16,
+            top: hoverInfo.y - 12,
+          }}
+        >
+          <div className={`
+            min-w-[260px] rounded-xl border ${severityInfo.borderClass}
+            bg-zinc-900/95 backdrop-blur-xl shadow-2xl
+            overflow-hidden transition-all duration-150
+          `}>
+            {/* Severity color accent bar */}
+            <div className="h-1" style={{ background: `linear-gradient(90deg, ${severityInfo.color}, transparent)` }} />
+
+            <div className="p-3.5 space-y-3">
+              {/* Hex ID */}
+              <div className="flex items-center gap-2">
+                <Hexagon size={14} className="text-zinc-500 shrink-0" />
+                <span className="text-[11px] font-mono text-zinc-400 truncate">
+                  {hoverInfo.object.h3_hexagon_id}
+                </span>
+              </div>
+
+              {/* Severity Badge */}
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-zinc-500 uppercase tracking-wider">Severity</span>
+                <span className={`
+                  inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold
+                  ${severityInfo.bgClass} ${severityInfo.textClass} border ${severityInfo.borderClass}
+                `}>
+                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: severityInfo.color }} />
+                  Class {hoverInfo.object.ri_class}: {severityInfo.label}
+                </span>
+              </div>
+
+              {/* Stats row */}
+              <div className="flex items-center gap-4 pt-1 border-t border-zinc-800">
+                <div className="flex items-center gap-1.5">
+                  <Activity size={12} className="text-zinc-500" />
+                  <span className="text-xs text-zinc-500">Points:</span>
+                  <span className="text-xs font-semibold text-zinc-200">
+                    {hoverInfo.object.aggregated_count || 1}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Layers size={12} className="text-zinc-500" />
+                  <span className="text-xs text-zinc-500">Res:</span>
+                  <span className="text-xs font-semibold text-zinc-200">
+                    {getResolution(hoverInfo.object.h3_hexagon_id)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Control Panel */}
       <div className="absolute top-6 left-6 w-96 bg-zinc-900/90 backdrop-blur-md border border-zinc-700 rounded-xl p-6 shadow-2xl">
         <div className="flex items-center gap-3 mb-6">
           <div className="p-2 bg-blue-600 rounded-lg">
@@ -213,22 +308,12 @@ export default function App() {
             <span>Severity Legend</span>
           </div>
           <div className="space-y-2 text-sm">
-            <div className="flex items-center gap-3">
-              <div className="w-4 h-4 rounded bg-green-500"></div>
-              <span>Class 0: Smooth / Optimal</span>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="w-4 h-4 rounded bg-yellow-500"></div>
-              <span>Class 1: Moderate / Degrading</span>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="w-4 h-4 rounded bg-orange-500"></div>
-              <span>Class 2: Rough / Sealing Req.</span>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="w-4 h-4 rounded bg-red-500"></div>
-              <span>Class 3: Severe / Failing</span>
-            </div>
+            {SEVERITY_CONFIG.map((s, i) => (
+              <div key={i} className="flex items-center gap-3">
+                <div className="w-4 h-4 rounded" style={{ backgroundColor: s.color }} />
+                <span>Class {i}: {s.label} / {s.tag}</span>
+              </div>
+            ))}
           </div>
         </div>
       </div>
