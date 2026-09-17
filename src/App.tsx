@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import DeckGL from '@deck.gl/react';
 import { Map as MapGL } from 'react-map-gl/maplibre';
 import { H3HexagonLayer } from '@deck.gl/geo-layers';
-import { MapPin, Layers, Info, Hexagon, Activity } from 'lucide-react';
+import { MapPin, Layers, Info, Hexagon, Activity, Map as MapIcon } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import { cellToLatLng, cellToParent, getResolution } from 'h3-js';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -28,26 +28,65 @@ const SEVERITY_CONFIG = [
   { label: 'Severe', tag: 'Failing', color: 'rgb(239, 68, 68)', bgClass: 'bg-red-500/20', textClass: 'text-red-400', borderClass: 'border-red-500/30' },
 ];
 
-// Using a universally reliable OpenStreetMap Raster tile to fix your blank white background
-const MAP_STYLE: any = {
+type MapStyleKey = 'standard' | 'dark' | 'satellite' | 'terrain';
+
+interface MapStyleDef {
+  label: string;
+  thumbnail: string;
+  style: any;
+}
+
+const makeRasterStyle = (tiles: string[], attribution: string, maxzoom = 19): any => ({
   version: 8,
   sources: {
-    'osm-tiles': {
-      type: 'raster',
-      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-      tileSize: 256,
-      attribution: '© OpenStreetMap contributors'
-    }
+    'base-tiles': { type: 'raster', tiles, tileSize: 256, attribution }
   },
   layers: [
-    {
-      id: 'osm-tiles-layer',
-      type: 'raster',
-      source: 'osm-tiles',
-      minzoom: 0,
-      maxzoom: 19
-    }
+    { id: 'base-tiles-layer', type: 'raster', source: 'base-tiles', minzoom: 0, maxzoom }
   ]
+});
+
+const MAP_STYLES: Record<MapStyleKey, MapStyleDef> = {
+  standard: {
+    label: 'Standard',
+    thumbnail: 'https://tile.openstreetmap.org/5/15/10.png',
+    style: makeRasterStyle(
+      ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+      '© OpenStreetMap contributors'
+    ),
+  },
+  dark: {
+    label: 'Dark',
+    thumbnail: 'https://a.basemaps.cartocdn.com/dark_all/5/15/10.png',
+    style: makeRasterStyle(
+      [
+        'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+        'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+        'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+      ],
+      '© OpenStreetMap contributors © CARTO'
+    ),
+  },
+  satellite: {
+    label: 'Satellite',
+    thumbnail: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/5/10/15',
+    style: makeRasterStyle(
+      ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+      '© Esri, Maxar, Earthstar Geographics',
+      18
+    ),
+  },
+  terrain: {
+    label: 'Terrain',
+    thumbnail: 'https://tile.opentopomap.org/5/15/10.png',
+    style: makeRasterStyle(
+      ['https://a.tile.opentopomap.org/{z}/{x}/{y}.png',
+       'https://b.tile.opentopomap.org/{z}/{x}/{y}.png',
+       'https://c.tile.opentopomap.org/{z}/{x}/{y}.png'],
+      '© OpenStreetMap contributors, SRTM | © OpenTopoMap',
+      17
+    ),
+  },
 };
 
 // Helper function to map Deck.gl zoom levels to H3 Resolutions
@@ -65,6 +104,8 @@ export default function App() {
   const [activeView, setActiveView] = useState('view_latest_road_state');
   const [loading, setLoading] = useState(true);
   const [hoverInfo, setHoverInfo] = useState<HoverInfo | null>(null);
+  const [activeMapStyle, setActiveMapStyle] = useState<MapStyleKey>('standard');
+  const [layerPickerOpen, setLayerPickerOpen] = useState(false);
   const hasInitialView = useRef(false);
 
   const [viewState, setViewState] = useState<MapViewState>({
@@ -197,9 +238,9 @@ export default function App() {
         layers={layers}
       >
         <MapGL 
-          mapStyle={MAP_STYLE} 
+          key={activeMapStyle}
+          mapStyle={MAP_STYLES[activeMapStyle].style} 
           style={{ width: '100vw', height: '100vh' }}
-          reuseMaps
         />
       </DeckGL>
 
@@ -262,6 +303,68 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Map Layer Switcher — bottom right, Google Maps style */}
+      <div
+        className="absolute bottom-8 right-6 z-40"
+        onMouseEnter={() => setLayerPickerOpen(true)}
+        onMouseLeave={() => setLayerPickerOpen(false)}
+      >
+        {/* Collapsed button */}
+        {!layerPickerOpen && (
+          <button
+            className="flex items-center gap-2 bg-zinc-900/90 backdrop-blur-md border border-zinc-700 rounded-xl px-4 py-3 shadow-2xl hover:border-zinc-500 transition-colors cursor-pointer"
+            onClick={() => setLayerPickerOpen(true)}
+          >
+            <MapIcon size={18} className="text-zinc-300" />
+            <span className="text-sm font-medium text-zinc-300">{MAP_STYLES[activeMapStyle].label}</span>
+          </button>
+        )}
+
+        {/* Expanded picker */}
+        {layerPickerOpen && (
+          <div className="bg-zinc-900/95 backdrop-blur-xl border border-zinc-700 rounded-xl p-3 shadow-2xl">
+            <div className="flex items-center gap-2 mb-3 px-1">
+              <MapIcon size={14} className="text-zinc-400" />
+              <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Map Type</span>
+            </div>
+            <div className="grid grid-cols-4 gap-2">
+              {(Object.keys(MAP_STYLES) as MapStyleKey[]).map((key) => {
+                const s = MAP_STYLES[key];
+                const isActive = key === activeMapStyle;
+                return (
+                  <button
+                    key={key}
+                    onClick={() => { setActiveMapStyle(key); setLayerPickerOpen(false); }}
+                    className={`
+                      group flex flex-col items-center gap-1.5 p-1.5 rounded-lg transition-all cursor-pointer
+                      ${isActive
+                        ? 'bg-blue-600/20 ring-2 ring-blue-500'
+                        : 'hover:bg-zinc-800'
+                      }
+                    `}
+                  >
+                    <div className={`
+                      w-16 h-16 rounded-lg overflow-hidden border-2 transition-colors
+                      ${isActive ? 'border-blue-500' : 'border-zinc-700 group-hover:border-zinc-500'}
+                    `}>
+                      <img
+                        src={s.thumbnail}
+                        alt={s.label}
+                        className="w-full h-full object-cover"
+                        draggable={false}
+                      />
+                    </div>
+                    <span className={`text-[11px] font-medium ${isActive ? 'text-blue-400' : 'text-zinc-400'}`}>
+                      {s.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* Control Panel */}
       <div className="absolute top-6 left-6 w-96 bg-zinc-900/90 backdrop-blur-md border border-zinc-700 rounded-xl p-6 shadow-2xl">
