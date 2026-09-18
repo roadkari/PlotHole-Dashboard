@@ -1,0 +1,68 @@
+import { Clock, BarChart3, AlertTriangle } from 'lucide-react';
+import type { MapStyleKey, MapStyleDef } from '../types';
+import { makeRasterStyle } from '../utils/mapUtils';
+
+export const SEVERITY_CONFIG = [
+  { label: 'Smooth', tag: 'Optimal', color: 'rgb(34, 197, 94)', bgClass: 'bg-green-500/20', textClass: 'text-green-400', borderClass: 'border-green-500/30' },
+  { label: 'Moderate', tag: 'Degrading', color: 'rgb(234, 179, 8)', bgClass: 'bg-yellow-500/20', textClass: 'text-yellow-400', borderClass: 'border-yellow-500/30' },
+  { label: 'Rough', tag: 'Sealing Req.', color: 'rgb(249, 115, 22)', bgClass: 'bg-orange-500/20', textClass: 'text-orange-400', borderClass: 'border-orange-500/30' },
+  { label: 'Severe', tag: 'Failing', color: 'rgb(239, 68, 68)', bgClass: 'bg-red-500/20', textClass: 'text-red-400', borderClass: 'border-red-500/30' },
+];
+
+export const VIEW_OPTIONS = [
+  { key: 'view_latest_road_state', label: 'Latest', desc: 'Raw assessment', icon: Clock },
+  { key: 'view_average_road_state', label: 'Average', desc: 'Noise reduction', icon: BarChart3 },
+  { key: 'view_worst_case_road_state', label: 'Worst Case', desc: 'Hazard priority', icon: AlertTriangle },
+] as const;
+
+export const MAP_STYLES: Record<MapStyleKey, MapStyleDef> = {
+  standard: {
+    label: 'Standard',
+    thumbnail: 'https://tile.openstreetmap.org/5/15/10.png',
+    style: makeRasterStyle(
+      ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+      '\u00a9 OpenStreetMap contributors',
+      19
+    ),
+  },
+  dark: {
+    label: 'Dark',
+    thumbnail: 'https://tile.openstreetmap.org/5/15/10.png',
+    style: {
+      version: 8,
+      sources: {
+        'osm-tiles': {
+          type: 'raster',
+          tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+          tileSize: 256,
+          attribution: '\u00a9 OpenStreetMap contributors',
+        },
+      },
+      layers: [
+        {
+          id: 'osm-dark-layer',
+          type: 'raster',
+          source: 'osm-tiles',
+          minzoom: 0,
+          maxzoom: 19,
+          paint: {
+            'raster-brightness-max': 0.25,
+            'raster-saturation': -0.8,
+            'raster-contrast': 0.5,
+          },
+        },
+      ],
+    },
+  },
+  satellite: {
+    label: 'Satellite',
+    thumbnail: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/5/10/15',
+    style: makeRasterStyle(
+      ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+      '\u00a9 Esri, Maxar, Earthstar Geographics',
+      22
+    ),
+  },
+};
+
+export const PANEL = 'bg-zinc-950/95 backdrop-blur-xl border border-zinc-700/80 shadow-[0_8px_32px_rgba(0,0,0,0.6)]';
