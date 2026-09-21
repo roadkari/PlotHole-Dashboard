@@ -104,11 +104,11 @@ export const useRoadData = (
 
   const hierarchicalData = useMemo(() => {
     if (!filteredData.length || !rawData.length) return [];
-    
+
     const targetRes = getResolution(filteredData[0].h3_hexagon_id);
     const rawRes = getResolution(rawData[0].h3_hexagon_id);
     const childRes = Math.min(targetRes + 1, rawRes);
-    
+
     if (targetRes === childRes) return filteredData.map(d => ({ ...d, isTarget: true }));
 
     const childMap = new Set<string>();
@@ -117,7 +117,7 @@ export const useRoadData = (
         try {
           const childHex = cellToParent(point.h3_hexagon_id, childRes);
           childMap.add(childHex);
-        } catch (e) {
+        } catch {
           childMap.add(point.h3_hexagon_id);
         }
       }
@@ -135,7 +135,7 @@ export const useRoadData = (
             parent_id: parent.h3_hexagon_id
           });
         }
-      } catch (err) {
+      } catch {
         result.push({ ...parent, isTarget: true });
       }
     }
