@@ -33,7 +33,7 @@ export default function App() {
     bearing: 0
   });
 
-  const { loading, rawData, filteredData, hierarchicalData } = useRoadData(
+  const { loading, filteredData, hierarchicalData } = useRoadData(
     activeView,
     activeSeverities,
     viewState,
