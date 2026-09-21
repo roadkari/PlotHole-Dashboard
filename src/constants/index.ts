@@ -1,5 +1,4 @@
 import { Clock, BarChart3, AlertTriangle } from 'lucide-react';
-import { LineChart, Line, YAxis, ResponsiveContainer } from 'recharts';
 import type { MapStyleKey, MapStyleDef } from '../types';
 import { makeRasterStyle } from '../utils/mapUtils';
 
