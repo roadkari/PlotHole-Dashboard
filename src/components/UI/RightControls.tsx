@@ -1,4 +1,4 @@
-import React, { CSSProperties } from 'react';
+import React, { type CSSProperties } from 'react';
 import { LocateFixed, Hexagon, Navigation2, Map as MapIcon } from 'lucide-react';
 import { cellToLatLng } from 'h3-js';
 import type { MapViewState } from '@deck.gl/core';

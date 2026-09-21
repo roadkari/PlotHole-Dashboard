@@ -1,6 +1,7 @@
 import React from 'react';
 import { Hexagon, Activity, Layers } from 'lucide-react';
 import { getResolution } from 'h3-js';
+import { LineChart, Line, YAxis, ResponsiveContainer } from 'recharts';
 import type { HoverInfo } from '../../types';
 import { SEVERITY_CONFIG } from '../../constants';
 
@@ -72,6 +73,42 @@ export const HoverTooltip: React.FC<HoverTooltipProps> = ({ hoverInfo }) => {
               </span>
             </div>
           </div>
+
+          {/* Z-Axis Vibration Signature Chart */}
+          {hoverInfo.object.raw_sensor_snapshot?.z && (
+            <div className="pt-2 border-t border-zinc-800 mt-2">
+              <div className="flex justify-between items-center mb-1">
+                <span className="text-[10px] font-semibold text-zinc-500 uppercase tracking-widest">
+                  Z-Axis Kinematics (50-Sample Window)
+                </span>
+              </div>
+              <div className="h-16 w-full -ml-2">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart 
+                    data={hoverInfo.object.raw_sensor_snapshot.z.map((val, i) => ({ index: i, z: val }))}
+                  >
+                    <YAxis domain={['auto', 'auto']} hide />
+                    <Line 
+                      type="monotone" 
+                      dataKey="z" 
+                      stroke={severityInfo.color} 
+                      strokeWidth={1.5} 
+                      dot={false}
+                      isAnimationActive={false} 
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="flex justify-between mt-1 px-1">
+                <span className="text-[9px] text-zinc-500 font-mono">
+                  μ: {hoverInfo.object.z_mean?.toFixed(3)}
+                </span>
+                <span className="text-[9px] text-zinc-500 font-mono">
+                  σ²: {hoverInfo.object.z_variance?.toFixed(2)}
+                </span>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

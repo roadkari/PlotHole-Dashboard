@@ -62,6 +62,7 @@ export const getMapLayers = (
       wireframe: true,
       filled: true,
       extruded: true,
+      coverage: 0.85,
       elevationScale: 5,
       getElevation: (d: any) => {
         let baseElev = 1;

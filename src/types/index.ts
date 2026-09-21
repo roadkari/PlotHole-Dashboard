@@ -4,6 +4,13 @@ export interface HexData {
   aggregated_count?: number;
   isTarget?: boolean;
   parent_id?: string;
+  z_mean?: number;
+  z_variance?: number;
+  raw_sensor_snapshot?: {
+    x: number[];
+    y: number[];
+    z: number[];
+  };
   [key: string]: unknown;
 }
 

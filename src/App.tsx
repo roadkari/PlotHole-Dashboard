@@ -33,7 +33,7 @@ export default function App() {
     bearing: 0
   });
 
-  const { loading, filteredData, hierarchicalData } = useRoadData(
+  const { loading, rawData, filteredData, hierarchicalData } = useRoadData(
     activeView,
     activeSeverities,
     viewState,
@@ -95,7 +95,7 @@ export default function App() {
       />
 
       <ControlPanel
-        filteredDataLength={filteredData.length}
+        totalAnomalies={hierarchicalData.filter(d => d.isTarget).length}
         loading={loading}
         viewState={viewState}
         setViewState={setViewState as any}

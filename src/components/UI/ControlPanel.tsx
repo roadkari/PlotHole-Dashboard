@@ -4,7 +4,7 @@ import type { MapViewState } from '@deck.gl/core';
 import { VIEW_OPTIONS, SEVERITY_CONFIG, PANEL } from '../../constants';
 
 interface ControlPanelProps {
-  filteredDataLength: number;
+  totalAnomalies: number;
   loading: boolean;
   viewState: MapViewState;
   setViewState: React.Dispatch<React.SetStateAction<MapViewState>>;
@@ -15,7 +15,7 @@ interface ControlPanelProps {
 }
 
 export const ControlPanel: React.FC<ControlPanelProps> = ({
-  filteredDataLength, loading, viewState, setViewState, activeView, setActiveView, activeSeverities, setActiveSeverities
+  totalAnomalies, loading, viewState, setViewState, activeView, setActiveView, activeSeverities, setActiveSeverities
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
@@ -37,10 +37,10 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
             <p className="text-[11px] text-zinc-500 mt-0.5">Predictive Pavement Profilometry</p>
           </div>
           {/* Live hex count badge */}
-          <div className="flex flex-col items-center justify-center relative w-11 h-11">
+          <div className="flex flex-col items-center justify-center relative w-11 h-11" title="Total active anomalies">
             <Hexagon size={38} className={`text-blue-500/60 fill-blue-500/10 ${loading ? 'animate-[spin_500ms_linear_infinite]' : ''}`} strokeWidth={1.5} />
             <span className="absolute inset-0 flex items-center justify-center font-mono text-[11px] font-bold text-blue-400 tabular-nums">
-              {loading ? '···' : filteredDataLength}
+              {loading ? '···' : totalAnomalies}
             </span>
           </div>
         </div>
