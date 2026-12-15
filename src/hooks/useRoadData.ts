@@ -9,7 +9,8 @@ export const useRoadData = (
   activeView: string,
   activeSeverities: number[],
   viewState: MapViewState,
-  setViewState: (viewState: MapViewState | ((prev: MapViewState) => MapViewState)) => void
+  setViewState: (viewState: MapViewState | ((prev: MapViewState) => MapViewState)) => void,
+  playbackTimestamp?: number | null
 ) => {
   const [rawData, setRawData] = useState<HexData[]>([]);
   const [loading, setLoading] = useState(true);
@@ -99,8 +100,12 @@ export const useRoadData = (
   }, [rawData, viewState.zoom]);
 
   const filteredData = useMemo(() => {
-    return aggregatedData.filter(d => activeSeverities.includes(d.ri_class));
-  }, [aggregatedData, activeSeverities]);
+    const bySeverity = aggregatedData.filter(d => activeSeverities.includes(d.ri_class));
+    if (playbackTimestamp != null) {
+      return bySeverity.filter(item => (item.timestamp ?? 0) <= playbackTimestamp);
+    }
+    return bySeverity;
+  }, [aggregatedData, activeSeverities, playbackTimestamp]);
 
   const hierarchicalData = useMemo(() => {
     if (!filteredData.length || !rawData.length) return [];
@@ -142,5 +147,19 @@ export const useRoadData = (
     return result;
   }, [filteredData, rawData, activeSeverities]);
 
-  return { loading, rawData, aggregatedData, filteredData, hierarchicalData };
+  const { minTimestamp, maxTimestamp } = useMemo(() => {
+    if (!rawData.length) return { minTimestamp: 0, maxTimestamp: 0 };
+    let min = Infinity;
+    let max = -Infinity;
+    for (const d of rawData) {
+      if (d.timestamp != null) {
+        if (d.timestamp < min) min = d.timestamp;
+        if (d.timestamp > max) max = d.timestamp;
+      }
+    }
+    if (!isFinite(min)) return { minTimestamp: 0, maxTimestamp: 0 };
+    return { minTimestamp: min, maxTimestamp: max };
+  }, [rawData]);
+
+  return { loading, rawData, aggregatedData, filteredData, hierarchicalData, minTimestamp, maxTimestamp };
 };

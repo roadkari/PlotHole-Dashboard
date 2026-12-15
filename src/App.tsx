@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import DeckGL from '@deck.gl/react';
 import { Map as MapGL } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -10,10 +10,11 @@ import { HoverTooltip } from './components/UI/HoverTooltip';
 import { RightControls } from './components/UI/RightControls';
 import { BottomLeftControls } from './components/UI/BottomLeftControls';
 import { ControlPanel } from './components/UI/ControlPanel';
+import { TimelineSlider } from './components/UI/TimelineSlider';
 
 import { computeScale } from './utils/mapUtils';
 import { MAP_STYLES } from './constants';
-import type { MapStyleKey, HoverInfo } from './types';
+import type { MapStyleKey, HoverInfo, PlaybackState } from './types';
 
 export default function App() {
   const [activeView, setActiveView] = useState('view_latest_road_state');
@@ -33,12 +34,52 @@ export default function App() {
     bearing: 0
   });
 
-  const { loading, filteredData, hierarchicalData } = useRoadData(
+  const [playbackState, setPlaybackState] = useState<PlaybackState>({
+    isPlaying: false,
+    currentTimestamp: 0,
+    minTimestamp: 0,
+    maxTimestamp: 0,
+    speedMultiplier: 1,
+  });
+
+  const playbackTimestamp = playbackState.isPlaying || playbackState.currentTimestamp > 0
+    ? playbackState.currentTimestamp
+    : null;
+
+  const { loading, filteredData, hierarchicalData, minTimestamp, maxTimestamp } = useRoadData(
     activeView,
     activeSeverities,
     viewState,
-    setViewState
+    setViewState,
+    playbackTimestamp
   );
+
+  // Sync slider bounds whenever the dataset changes
+  useEffect(() => {
+    if (minTimestamp === 0 && maxTimestamp === 0) return;
+    setPlaybackState(prev => ({
+      ...prev,
+      minTimestamp,
+      maxTimestamp,
+      // Initialise cursor at the start if it hasn't been moved yet
+      currentTimestamp: prev.currentTimestamp === 0 ? minTimestamp : prev.currentTimestamp,
+    }));
+  }, [minTimestamp, maxTimestamp]);
+
+  // Playback ticker – advances currentTimestamp by speedMultiplier seconds per frame
+  useEffect(() => {
+    if (!playbackState.isPlaying) return;
+    const id = setInterval(() => {
+      setPlaybackState(prev => {
+        const next = prev.currentTimestamp + prev.speedMultiplier;
+        if (next >= prev.maxTimestamp) {
+          return { ...prev, currentTimestamp: prev.maxTimestamp, isPlaying: false };
+        }
+        return { ...prev, currentTimestamp: next };
+      });
+    }, 1000 / 60); // ~60 fps
+    return () => clearInterval(id);
+  }, [playbackState.isPlaying]);
 
   const onHover = useCallback((info: any) => {
     if (info.object) {
@@ -103,6 +144,11 @@ export default function App() {
         setActiveView={setActiveView}
         activeSeverities={activeSeverities}
         setActiveSeverities={setActiveSeverities}
+      />
+
+      <TimelineSlider
+        playbackState={playbackState}
+        setPlaybackState={setPlaybackState}
       />
     </div>
   );

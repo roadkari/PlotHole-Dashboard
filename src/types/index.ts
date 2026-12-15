@@ -3,6 +3,7 @@ export interface HexData {
   ri_class: number;
   aggregated_count?: number;
   isTarget?: boolean;
+  timestamp?: number;
   parent_id?: string;
   z_mean?: number;
   z_variance?: number;
@@ -26,4 +27,12 @@ export interface MapStyleDef {
   label: string;
   thumbnail: string;
   style: any;
+}
+
+export interface PlaybackState {
+  isPlaying: boolean;
+  currentTimestamp: number;
+  minTimestamp: number;
+  maxTimestamp: number;
+  speedMultiplier: number;
 }
