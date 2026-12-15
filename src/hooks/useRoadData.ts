@@ -16,36 +16,69 @@ export const useRoadData = (
   const hasInitialView = useRef(false);
 
   useEffect(() => {
+    let isCancelled = false;
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    const PAGE_SIZE = 1000;
+
+    const selectColumns =
+      activeView === 'view_latest_road_state'
+        ? 'id, h3_hexagon_id, timestamp, speed_kmh, ri_class, device_alias, z_mean, z_variance'
+        : '*';
+
     const fetchTelemetry = async (isSilent = false) => {
       if (!isSilent) setLoading(true);
       try {
-        const { data: telemetry, error } = await supabase
-          .from(activeView)
-          .select('*');
+        const allTelemetry: HexData[] = [];
+        let lastHexId: string | null = null;
 
-        if (error) {
-          console.error('Error fetching data:', error);
-        } else if (telemetry && telemetry.length > 0) {
-          setRawData(telemetry as HexData[]);
+        while (!isCancelled) {
+          let query = supabase
+            .from(activeView)
+            .select(selectColumns)
+            .order('h3_hexagon_id', { ascending: true })
+            .limit(PAGE_SIZE);
 
-          if (!hasInitialView.current) {
-            hasInitialView.current = true;
-            const firstHex = telemetry[0].h3_hexagon_id;
-            const [lat, lng] = cellToLatLng(firstHex);
-
-            setViewState({
-              longitude: lng,
-              latitude: lat,
-              zoom: 19,
-              pitch: 45,
-              bearing: 0
-            });
+          if (lastHexId) {
+            query = query.gt('h3_hexagon_id', lastHexId);
           }
+
+          const { data, error } = await query;
+
+          if (error) {
+            console.error('Error fetching telemetry page:', error);
+            break;
+          }
+
+          if (!data || data.length === 0) break;
+
+          const page = data as unknown as HexData[];
+          allTelemetry.push(...page);
+
+          if (page.length < PAGE_SIZE) break;
+          lastHexId = page[page.length - 1].h3_hexagon_id;
+        }
+
+        if (isCancelled) return;
+
+        setRawData(allTelemetry);
+
+        if (!hasInitialView.current && allTelemetry.length > 0) {
+          hasInitialView.current = true;
+          const firstHex = allTelemetry[0].h3_hexagon_id;
+          const [lat, lng] = cellToLatLng(firstHex);
+
+          setViewState({
+            longitude: lng,
+            latitude: lat,
+            zoom: 19,
+            pitch: 45,
+            bearing: 0
+          });
         }
       } catch (err) {
         console.error('Network error:', err);
       } finally {
-        if (!isSilent) setLoading(false);
+        if (!isSilent && !isCancelled) setLoading(false);
       }
     };
 
@@ -57,12 +90,17 @@ export const useRoadData = (
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'road_events' },
         () => {
-          fetchTelemetry(true);
+          if (refreshTimer) clearTimeout(refreshTimer);
+          refreshTimer = setTimeout(() => {
+            fetchTelemetry(true);
+          }, 1500);
         }
       )
       .subscribe();
 
     return () => {
+      isCancelled = true;
+      if (refreshTimer) clearTimeout(refreshTimer);
       supabase.removeChannel(channel);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
