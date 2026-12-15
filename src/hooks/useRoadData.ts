@@ -20,49 +20,42 @@ export const useRoadData = (
     let refreshTimer: ReturnType<typeof setTimeout> | null = null;
     const PAGE_SIZE = 1000;
 
+    const selectColumns =
+      activeView === 'view_latest_road_state'
+        ? 'id, h3_hexagon_id, timestamp, speed_kmh, ri_class, device_alias, z_mean, z_variance'
+        : '*';
+
     const fetchTelemetry = async (isSilent = false) => {
       if (!isSilent) setLoading(true);
       try {
-        const { data: firstPage, count, error } = await supabase
-          .from(activeView)
-          .select('*', { count: 'exact' })
-          .order('h3_hexagon_id', { ascending: true })
-          .range(0, PAGE_SIZE - 1);
+        const allTelemetry: HexData[] = [];
+        let lastHexId: string | null = null;
 
-        if (error) {
-          console.error('Error fetching data:', error);
-          return;
-        }
+        while (!isCancelled) {
+          let query = supabase
+            .from(activeView)
+            .select(selectColumns)
+            .order('h3_hexagon_id', { ascending: true })
+            .limit(PAGE_SIZE);
 
-        if (!firstPage || firstPage.length === 0) {
-          if (!isCancelled) setRawData([]);
-          return;
-        }
-
-        let allTelemetry = firstPage as HexData[];
-        const pageSize = firstPage.length;
-
-        if (count && count > pageSize) {
-          const pageRequests = [];
-          for (let from = pageSize; from < count; from += pageSize) {
-            const to = Math.min(from + pageSize - 1, count - 1);
-            pageRequests.push(
-              supabase
-                .from(activeView)
-                .select('*')
-                .order('h3_hexagon_id', { ascending: true })
-                .range(from, to)
-            );
+          if (lastHexId) {
+            query = query.gt('h3_hexagon_id', lastHexId);
           }
 
-          const responses = await Promise.all(pageRequests);
-          for (const res of responses) {
-            if (res.error) {
-              console.error('Error fetching telemetry page:', res.error);
-            } else if (res.data) {
-              allTelemetry = allTelemetry.concat(res.data as HexData[]);
-            }
+          const { data, error } = await query;
+
+          if (error) {
+            console.error('Error fetching telemetry page:', error);
+            break;
           }
+
+          if (!data || data.length === 0) break;
+
+          const page = data as unknown as HexData[];
+          allTelemetry.push(...page);
+
+          if (page.length < PAGE_SIZE) break;
+          lastHexId = page[page.length - 1].h3_hexagon_id;
         }
 
         if (isCancelled) return;
