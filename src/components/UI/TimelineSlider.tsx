@@ -109,10 +109,9 @@ export const TimelineSlider: React.FC<TimelineSliderProps> = ({
                 onClick={() => handleSpeed(s)}
                 className={`
                   px-2 py-0.5 rounded-md text-[10px] font-semibold transition-all duration-150 cursor-pointer
-                  ${
-                    speedMultiplier === s
-                      ? 'bg-blue-600/30 border border-blue-500/50 text-blue-300'
-                      : 'bg-zinc-800/60 border border-zinc-700/40 text-zinc-400 hover:bg-zinc-700/60 hover:text-zinc-200'
+                  ${speedMultiplier === s
+                    ? 'bg-blue-600/30 border border-blue-500/50 text-blue-300'
+                    : 'bg-zinc-800/60 border border-zinc-700/40 text-zinc-400 hover:bg-zinc-700/60 hover:text-zinc-200'
                   }
                 `}
               >
@@ -177,10 +176,9 @@ export const TimelineSlider: React.FC<TimelineSliderProps> = ({
             title={isPlaying ? 'Pause' : isAtEnd ? 'Replay' : 'Play'}
             className={`
               flex items-center justify-center w-10 h-10 rounded-xl border transition-all duration-200 cursor-pointer
-              ${
-                isPlaying
-                  ? 'bg-blue-600/20 border-blue-500/50 text-blue-300 shadow-[0_0_16px_rgba(59,130,246,0.3)]'
-                  : 'bg-zinc-800/70 border-zinc-700/50 text-zinc-200 hover:bg-blue-600/15 hover:border-blue-500/40 hover:text-blue-300'
+              ${isPlaying
+                ? 'bg-blue-600/20 border-blue-500/50 text-blue-300 shadow-[0_0_16px_rgba(59,130,246,0.3)]'
+                : 'bg-zinc-800/70 border-zinc-700/50 text-zinc-200 hover:bg-blue-600/15 hover:border-blue-500/40 hover:text-blue-300'
               }
               disabled:opacity-40 disabled:cursor-not-allowed
             `}
