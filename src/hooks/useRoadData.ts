@@ -114,27 +114,63 @@ export const useRoadData = (
 
     if (targetRes >= rawRes) return rawData;
 
-    const parentMap = new Map<string, any>();
+    interface ParentBucket {
+      rep: HexData;
+      aggregated_count: number;
+      weightedSum: number;
+      totalWeight: number;
+      maxClass: number;
+      latestTs: number;
+      latestClass: number;
+    }
+
+    const parentMap = new Map<string, ParentBucket>();
 
     rawData.forEach(point => {
       const parentHex = cellToParent(point.h3_hexagon_id, targetRes);
+      const weight = (point as HexData & { total_samples?: number }).total_samples ?? 1;
+      const ts = point.timestamp ? Number(point.timestamp) : 0;
 
-      if (!parentMap.has(parentHex)) {
+      const existing = parentMap.get(parentHex);
+      if (!existing) {
         parentMap.set(parentHex, {
-          ...point,
-          h3_hexagon_id: parentHex,
-          aggregated_count: 1
+          rep: { ...point, h3_hexagon_id: parentHex },
+          aggregated_count: 1,
+          weightedSum: point.ri_class * weight,
+          totalWeight: weight,
+          maxClass: point.ri_class,
+          latestTs: ts,
+          latestClass: point.ri_class
         });
       } else {
-        const existing = parentMap.get(parentHex);
-        existing.ri_class = Math.max(existing.ri_class, point.ri_class);
         existing.aggregated_count += 1;
-        parentMap.set(parentHex, existing);
+        existing.weightedSum += point.ri_class * weight;
+        existing.totalWeight += weight;
+        existing.maxClass = Math.max(existing.maxClass, point.ri_class);
+
+        if (ts >= existing.latestTs) {
+          existing.latestTs = ts;
+          existing.latestClass = point.ri_class;
+        }
       }
     });
 
-    return Array.from(parentMap.values());
-  }, [rawData, viewState.zoom]);
+    return Array.from(parentMap.values()).map(bucket => {
+      let ri_class = bucket.maxClass;
+
+      if (activeView === 'view_average_road_state') {
+        ri_class = Math.round(bucket.weightedSum / bucket.totalWeight);
+      } else if (activeView === 'view_latest_road_state') {
+        ri_class = bucket.latestClass;
+      }
+
+      return {
+        ...bucket.rep,
+        ri_class,
+        aggregated_count: bucket.aggregated_count
+      };
+    });
+  }, [rawData, viewState.zoom, activeView]);
 
   const filteredData = useMemo(() => {
     return aggregatedData.filter(d => activeSeverities.includes(d.ri_class));
