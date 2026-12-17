@@ -1,7 +1,6 @@
 import React from 'react';
 import { Hexagon, Activity, Layers, MapPin } from 'lucide-react';
 import { cellToLatLng, getResolution } from 'h3-js';
-import { LineChart, Line, YAxis, ResponsiveContainer } from 'recharts';
 import type { HoverInfo } from '../../types';
 import { SEVERITY_CONFIG } from '../../constants';
 import { formatCoordinates } from '../../utils/mapUtils';
@@ -41,7 +40,7 @@ export const HoverTooltip: React.FC<HoverTooltipProps> = ({ hoverInfo }) => {
       : Math.max(12, y - 12);
 
   return (
-    <div className="pointer-events-none absolute z-50" style={{ left, top }}>
+    <div className="pointer-events-none absolute z-30" style={{ left, top }}>
       <div
         className={`
           min-w-68 rounded-xl border ${severityInfo.borderClass}
@@ -101,43 +100,8 @@ export const HoverTooltip: React.FC<HoverTooltipProps> = ({ hoverInfo }) => {
             </div>
           </div>
 
-          {object.raw_sensor_snapshot?.z && (
-            <div className="pt-2 border-t border-zinc-800 mt-2">
-              <div className="flex justify-between items-center mb-1">
-                <span className="text-[10px] font-semibold text-zinc-500 uppercase tracking-widest">
-                  Z-Axis Kinematics (50-Sample Window)
-                </span>
-              </div>
-              <div className="h-16 w-full -ml-2">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart
-                    data={object.raw_sensor_snapshot.z.map((val, i) => ({ index: i, z: val }))}
-                  >
-                    <YAxis domain={['auto', 'auto']} hide />
-                    <Line
-                      type="monotone"
-                      dataKey="z"
-                      stroke={severityInfo.color}
-                      strokeWidth={1.5}
-                      dot={false}
-                      isAnimationActive={false}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-              <div className="flex justify-between mt-1 px-1">
-                <span className="text-[9px] text-zinc-500 font-mono">
-                  μ: {object.z_mean?.toFixed(3)}
-                </span>
-                <span className="text-[9px] text-zinc-500 font-mono">
-                  σ²: {object.z_variance?.toFixed(2)}
-                </span>
-              </div>
-            </div>
-          )}
-
           <div className="pt-1.5 border-t border-zinc-800/80 text-[10px] text-zinc-500 flex items-center justify-between">
-            <span>{res < 14 ? 'Click to step zoom' : 'Click to pin & copy'}</span>
+            <span>{res < 14 ? 'Click to step zoom' : 'Click to inspect profile'}</span>
             <span>Press C to copy</span>
           </div>
         </div>

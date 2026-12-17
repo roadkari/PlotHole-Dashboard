@@ -72,6 +72,9 @@ export default function App() {
       if (!hex?.h3_hexagon_id) {
         setSelectedHex(null);
         return;
+      } else {
+        setHoverInfo(null);
+        setSelectedHex(hex);
       }
 
       const isShiftClick = Boolean(event?.srcEvent?.shiftKey);
@@ -122,31 +125,44 @@ export default function App() {
 
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-zinc-900 font-sans text-white">
-      <DeckGL
-        viewState={viewState}
-        onViewStateChange={({ viewState: nextViewState }) =>
-          setViewState(nextViewState as unknown as MapViewState)
-        }
-        onClick={handleMapClick}
-        getCursor={({ isHovering, isDragging }) =>
-          isDragging ? 'grabbing' : isHovering ? 'pointer' : 'grab'
-        }
-        controller={true}
-        layers={layers}
+      <div
+        className="absolute inset-0"
+        onContextMenu={(e) => e.preventDefault()}
+        onMouseLeave={() => setHoverInfo(null)}
       >
-        <MapGL
-          ref={mapRef}
-          key={activeMapStyle}
-          mapStyle={MAP_STYLES[activeMapStyle].style}
-          style={{ width: '100vw', height: '100vh' }}
-          onData={() => setTilesLoaded(false)}
-          onIdle={() => setTilesLoaded(true)}
-        />
-      </DeckGL>
+        <DeckGL
+          viewState={viewState}
+          onViewStateChange={({ viewState: nextViewState }) =>
+            setViewState(nextViewState as unknown as MapViewState)
+          }
+          onClick={handleMapClick}
+          getCursor={({ isHovering, isDragging }) =>
+            isDragging ? 'grabbing' : isHovering ? 'pointer' : 'grab'
+          }
+          controller={true}
+          layers={layers}
+        >
+          <MapGL
+            ref={mapRef}
+            key={activeMapStyle}
+            mapStyle={MAP_STYLES[activeMapStyle].style}
+            style={{ width: '100vw', height: '100vh' }}
+            onData={() => setTilesLoaded(false)}
+            onIdle={() => setTilesLoaded(true)}
+          />
+        </DeckGL>
+      </div>
 
       <HoverTooltip hoverInfo={hoverInfo} />
 
-      <SelectedHexCard hex={selectedHex} onClose={() => setSelectedHex(null)} />
+      {selectedHex && (
+        <SelectedHexCard
+          hex={selectedHex}
+          activeView={activeView}
+          onClose={() => setSelectedHex(null)}
+          onInteract={() => setHoverInfo(null)}
+        />
+      )}
 
       {copyToast && (
         <div className="pointer-events-none absolute top-18 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-full bg-zinc-950/95 border border-blue-500/40 text-xs font-mono text-blue-300 shadow-lg">
