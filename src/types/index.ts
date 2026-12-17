@@ -1,3 +1,9 @@
+export interface SensorSnapshot {
+  x: number[];
+  y: number[];
+  z: number[];
+}
+
 export interface HexData {
   h3_hexagon_id: string;
   ri_class: number;
@@ -11,12 +17,22 @@ export interface HexData {
   parent_id?: string;
   z_mean?: number;
   z_variance?: number;
-  raw_sensor_snapshot?: {
-    x: number[];
-    y: number[];
-    z: number[];
-  };
+  raw_sensor_snapshot?: SensorSnapshot | null;
   [key: string]: unknown;
+}
+
+export interface HexTelemetryDetail {
+  id: number;
+  h3_hexagon_id: string;
+  timestamp: number;
+  speed_kmh: number;
+  ri_class: number;
+  device_alias: string | null;
+  z_mean: number | null;
+  z_variance: number | null;
+  raw_sensor_snapshot: SensorSnapshot | null;
+  gps_accuracy_m: number | null;
+  total_samples: number;
 }
 
 export interface HoverInfo {

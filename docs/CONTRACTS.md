@@ -166,7 +166,6 @@ ADD CONSTRAINT uq_road_events_device_ts UNIQUE (device_id, "timestamp");
 CREATE OR REPLACE VIEW view_latest_road_state AS
 SELECT DISTINCT ON (h3_hexagon_id)
     id,
-    device_id,
     h3_hexagon_id,
     "timestamp",
     speed_kmh,
@@ -175,7 +174,7 @@ SELECT DISTINCT ON (h3_hexagon_id)
     z_mean,
     z_variance,
     raw_sensor_snapshot,
-    device_id, 
+    device_id,
     gps_accuracy_m
 FROM road_events
 WHERE ri_class BETWEEN 0 AND 3
@@ -207,8 +206,9 @@ WHERE ri_class BETWEEN 0 AND 3
 GROUP BY h3_hexagon_id;
 ```
 
-### C.3 Client Rules (PlotHole-Dashboard)
+### C.3 Client Rules (`PlotHole-Dashboard`)
 
-- Paginate all views via deterministic keyset pagination on `h3_hexagon_id` (1,000 rows/page).
-- Exclude `raw_sensor_snapshot` from bulk map queries; lazy-load by row id / `h3_hexagon_id` on user click.
-- Zoomed-out parent H3 rollups must remain view-aware (latest by newest timestamp, average by `total_samples`-weighted mean, worst_case by max).
+- **Bulk Reads:** Paginate all views via deterministic keyset pagination on `h3_hexagon_id` (1,000 rows/page) and exclude `raw_sensor_snapshot` and `gps_accuracy_m` from bulk map fetches.
+- **Lazy Res-14 Inspection (`useHexTelemetry.ts`):** Fetch `raw_sensor_snapshot`, `gps_accuracy_m`, and exact cell `total_samples` (`count: 'exact'`) from `road_events` (`ri_class BETWEEN 0 AND 3`) only when a Res-14 hexagon is clicked, cached in memory by `(activeView, h3_hexagon_id)`. Order by `ri_class DESC, timestamp DESC` in `view_worst_case_road_state` and `timestamp DESC` otherwise.
+- **Client-Side ONNX Feature Parity (`profilometryMath.ts`):** Compute `[norm_rms, norm_variance, entropy]` client-side from raw `raw_sensor_snapshot.z` and `speed_kmh` using the exact `50 km/h` velocity-scaling equations in Section A.2. Gracefully degrade legacy pre-Room-v4/v5 rows where `z_mean`, `z_variance`, `raw_sensor_snapshot`, or `gps_accuracy_m` is `NULL`.
+- **Spatial Rollups:** Zoomed-out parent H3 rollups must remain view-aware (`latest` by newest `timestamp`, `average` by `total_samples`-weighted mean, `worst_case` by `max`).
