@@ -2,6 +2,11 @@ export interface HexData {
   h3_hexagon_id: string;
   ri_class: number;
   aggregated_count?: number;
+  total_samples?: number;
+  timestamp?: number;
+  speed_kmh?: number;
+  device_alias?: string;
+  gps_accuracy_m?: number;
   isTarget?: boolean;
   parent_id?: string;
   z_mean?: number;
@@ -21,6 +26,13 @@ export interface HoverInfo {
 }
 
 export type MapStyleKey = 'standard' | 'dark' | 'satellite';
+
+export interface RasterOverlayDef {
+  id: string;
+  tiles: string[];
+  sourceMaxZoom: number;
+  opacity?: number;
+}
 
 export interface MapStyleDef {
   label: string;

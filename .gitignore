@@ -22,3 +22,15 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+Android Repository/AGENTS.md
+Android Repository/ARCHITECTURE.md
+Android Repository/docs/adr/0001-4hz-sensor-1hz-gps-h3-binning.md
+Android Repository/docs/adr/0002-kotlin-side-sensor-buffering-and-serialization.md
+Android Repository/docs/adr/0003-idempotent-batch-upload-deduplication.md
+ML REPOSITORY/AGENTS.md
+ML REPOSITORY/ARCHITECTURE.md
+ML REPOSITORY/CONTRACTS.md
+ML REPOSITORY/adr/001-dataset-selection-and-class-mapping.md
+ML REPOSITORY/adr/0001-shallow-mlp-onnx-edge-export.md
+ML REPOSITORY/adr/0002-four-class-ordinal-ri-schema.md
+ML REPOSITORY/adr/0003-mitigating-4hz-window-jitter-under-1hz-gps.md
