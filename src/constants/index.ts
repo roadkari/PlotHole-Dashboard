@@ -35,6 +35,7 @@ export const MAP_STYLES: Record<MapStyleKey, MapStyleDef> = {
           type: 'raster',
           tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
           tileSize: 256,
+          maxzoom: 19,
           attribution: '\u00a9 OpenStreetMap contributors',
         },
       },
@@ -44,7 +45,7 @@ export const MAP_STYLES: Record<MapStyleKey, MapStyleDef> = {
           type: 'raster',
           source: 'osm-tiles',
           minzoom: 0,
-          maxzoom: 19,
+          maxzoom: 24,
           paint: {
             'raster-brightness-max': 0.25,
             'raster-saturation': -0.8,
@@ -58,9 +59,23 @@ export const MAP_STYLES: Record<MapStyleKey, MapStyleDef> = {
     label: 'Satellite',
     thumbnail: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/5/10/15',
     style: makeRasterStyle(
-      ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+      ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?blankTile=false'],
       '\u00a9 Esri, Maxar, Earthstar Geographics',
-      22
+      19,
+      [
+        {
+          id: 'esri-roads',
+          tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}?blankTile=false'],
+          sourceMaxZoom: 19,
+          opacity: 0.85,
+        },
+        {
+          id: 'esri-labels',
+          tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}?blankTile=false'],
+          sourceMaxZoom: 19,
+          opacity: 0.95,
+        },
+      ]
     ),
   },
 };
