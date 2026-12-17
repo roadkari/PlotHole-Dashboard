@@ -149,7 +149,7 @@ export default function App() {
       <SelectedHexCard hex={selectedHex} onClose={() => setSelectedHex(null)} />
 
       {copyToast && (
-        <div className="pointer-events-none absolute top-6 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-full bg-zinc-950/95 border border-blue-500/40 text-xs font-mono text-blue-300 shadow-lg">
+        <div className="pointer-events-none absolute top-18 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-full bg-zinc-950/95 border border-blue-500/40 text-xs font-mono text-blue-300 shadow-lg">
           {copyToast}
         </div>
       )}

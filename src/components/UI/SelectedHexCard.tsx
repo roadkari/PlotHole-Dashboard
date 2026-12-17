@@ -40,7 +40,7 @@ export const SelectedHexCard: React.FC<SelectedHexCardProps> = ({ hex, onClose }
   };
 
   return (
-    <div className="absolute bottom-8 left-1/2 -translate-x-1/2 z-40 w-85 max-w-[calc(100vw-2rem)]">
+    <div className="absolute top-4 right-4 z-40 w-[340px] max-w-[calc(100vw-2rem)]">
       <div className={`${PANEL} rounded-2xl overflow-hidden border ${severityInfo.borderClass}`}>
         <div
           className="h-1"
